@@ -30,6 +30,7 @@ pub mod envelope;
 pub mod link;
 pub mod net;
 pub mod storage;
+pub mod style;
 
 pub use client::{Client, ClientStatus, OpenError, ReceiveError, SendError, StatusError};
 pub use config::Config;
