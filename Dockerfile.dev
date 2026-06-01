@@ -1,0 +1,18 @@
+# Dev-only image for the cargo-dev.sh wrapper. Adds the build deps
+# libsignal-net's transitive boring-sys / prost / curve25519 dependencies
+# expect at compile time. Mirrors the build-stage of the brain
+# Dockerfile so dev builds and production builds resolve identically.
+FROM docker.io/library/rust:1.96-slim-trixie
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git \
+        pkg-config \
+        libssl-dev \
+        protobuf-compiler \
+        libprotobuf-dev \
+        cmake \
+        clang \
+        build-essential \
+        ninja-build \
+        golang \
+    && rm -rf /var/lib/apt/lists/*
