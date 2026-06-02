@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use base64::Engine;
-use signal_rs::{Client, ClientStatus, Envelope, Recipient, attachment, envelope::AttachmentPointer, link::link};
+use signal_rs::{Client, ClientStatus, Envelope, Recipient, attachment, envelope::AttachmentPointer, link::link, style};
 
 /// Parse the `--to` argument into a typed [`Recipient`]. Accepted
 /// forms (lowercase): `self`, `aci:<uuid>`. Any other form (E.164
@@ -194,25 +194,30 @@ async fn main() -> Result<()> {
             to,
             attachments,
             message,
+            style: style_flag,
         } => {
+            let (body, body_ranges) = match style_flag.as_deref() {
+                Some("markdown") => {
+                    let p = style::parse_markdown(&message);
+                    (p.text, p.ranges)
+                }
+                Some(other) => {
+                    return Err(eyre!("unknown --style {other:?}; supported: markdown"));
+                }
+                None => (message, Vec::<style::StyleRange>::new()),
+            };
             let recipient = parse_recipient(&to)?;
             info!(
-                "send: to={to} body_len={} attachments={}",
-                message.len(),
-                attachments.len()
+                "send: to={to} body_len={} attachments={} body_ranges={}",
+                body.len(),
+                attachments.len(),
+                body_ranges.len(),
             );
             let client = Client::open(&state_dir).await.map_err(|e| eyre!("Client::open: {e}"))?;
-            let timestamp_ms = if attachments.is_empty() {
-                client
-                    .send(recipient, &message)
-                    .await
-                    .map_err(|e| eyre!("Client::send: {e}"))?
-            } else {
-                client
-                    .send_with_attachments(recipient, &message, &attachments)
-                    .await
-                    .map_err(|e| eyre!("Client::send_with_attachments: {e}"))?
-            };
+            let timestamp_ms = client
+                .send_with_attachments(recipient, &body, &attachments, &body_ranges)
+                .await
+                .map_err(|e| eyre!("Client::send_with_attachments: {e}"))?;
             println!(
                 "send: dispatched to={to} timestamp_ms={timestamp_ms} attachments={}",
                 attachments.len()

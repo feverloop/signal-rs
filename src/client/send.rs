@@ -24,6 +24,7 @@ use crate::crypto::provisioning::proto;
 use crate::envelope::{AttachmentPointer, Recipient};
 use crate::net::{self, Environment as NetEnv};
 use crate::storage::StoreError;
+use crate::style::StyleRange;
 
 use super::{Client, SendError, device_id_from_u32, now_millis};
 
@@ -55,7 +56,7 @@ impl Client {
     /// - `Recipient::Pni(_)` -> `SendError::PniSendUnsupported`.
     pub async fn send(&self, to: Recipient, body: &str) -> Result<u64, SendError> {
         debug!("Client::send: to={:?} body_len={}", to, body.len());
-        self.send_with_attachments(to, body, &[]).await
+        self.send_with_attachments(to, body, &[], &[]).await
     }
 
     /// Send a 1:1 message with zero or more attachments. Uploads the
@@ -71,23 +72,25 @@ impl Client {
         to: Recipient,
         body: &str,
         attachment_paths: &[PathBuf],
+        body_ranges: &[StyleRange],
     ) -> Result<u64, SendError> {
         debug!(
-            "Client::send_with_attachments: to={:?} body_len={} attachments={}",
+            "Client::send_with_attachments: to={:?} body_len={} attachments={} body_ranges={}",
             to,
             body.len(),
-            attachment_paths.len()
+            attachment_paths.len(),
+            body_ranges.len(),
         );
 
         let attachments = self.upload_attachments_for_send(attachment_paths).await?;
 
         match to {
-            Recipient::SelfSync => self.send_note_to_self(body, &attachments).await,
+            Recipient::SelfSync => self.send_note_to_self(body, &attachments, body_ranges).await,
             Recipient::Aci(uuid) => {
                 let aci = Aci::parse_from_service_id_string(&uuid)
                     .ok_or_else(|| SendError::InvalidRecipient(format!("aci uuid: {uuid}")))?;
                 let timestamp_ms = now_millis();
-                let content_bytes = build_one_to_one_content(body, timestamp_ms, &attachments);
+                let content_bytes = build_one_to_one_content(body, timestamp_ms, &attachments, body_ranges);
                 self.dispatch_to_peer_aci(aci, &content_bytes, timestamp_ms).await?;
                 Ok(timestamp_ms)
             }
@@ -769,12 +772,18 @@ impl Client {
     /// Atomicity: encrypt + session-state persist run inside one
     /// `sqlx::Transaction` via TxStore, matching the receive-side
     /// contract.
-    async fn send_note_to_self(&self, body: &str, attachments: &[proto::AttachmentPointer]) -> Result<u64, SendError> {
+    async fn send_note_to_self(
+        &self,
+        body: &str,
+        attachments: &[proto::AttachmentPointer],
+        body_ranges: &[StyleRange],
+    ) -> Result<u64, SendError> {
         let timestamp_ms = now_millis();
         debug!(
-            "send_note_to_self: body_len={} timestamp_ms={}",
+            "send_note_to_self: body_len={} timestamp_ms={} body_ranges={}",
             body.len(),
-            timestamp_ms
+            timestamp_ms,
+            body_ranges.len(),
         );
 
         let aci_string = self
@@ -783,7 +792,7 @@ impl Client {
             .get_aci()
             .await?
             .ok_or(SendError::MissingCredential("aci"))?;
-        let content_bytes = build_sync_self_content(body, &aci_string, timestamp_ms, attachments);
+        let content_bytes = build_sync_self_content(body, &aci_string, timestamp_ms, attachments, body_ranges);
         self.dispatch_sync_to_own_devices(&content_bytes, timestamp_ms).await?;
         Ok(timestamp_ms)
     }
@@ -1011,20 +1020,23 @@ pub(crate) fn build_one_to_one_content(
     body: &str,
     timestamp: u64,
     attachments: &[proto::AttachmentPointer],
+    body_ranges: &[StyleRange],
 ) -> Vec<u8> {
     use prost::Message as _;
 
     debug!(
-        "build_one_to_one_content: body_len={} timestamp={} attachments={}",
+        "build_one_to_one_content: body_len={} timestamp={} attachments={} body_ranges={}",
         body.len(),
         timestamp,
-        attachments.len()
+        attachments.len(),
+        body_ranges.len(),
     );
 
     let dm = proto::DataMessage {
         body: Some(body.to_string()),
         timestamp: Some(timestamp),
         attachments: attachments.to_vec(),
+        body_ranges: body_ranges.iter().map(|r| r.to_proto()).collect(),
         ..Default::default()
     };
     let content = proto::Content {
@@ -1140,21 +1152,24 @@ pub(crate) fn build_sync_self_content(
     own_destination: &str,
     timestamp: u64,
     attachments: &[proto::AttachmentPointer],
+    body_ranges: &[StyleRange],
 ) -> Vec<u8> {
     use prost::Message as _;
 
     debug!(
-        "build_sync_self_content: body_len={} own_destination={} timestamp={} attachments={}",
+        "build_sync_self_content: body_len={} own_destination={} timestamp={} attachments={} body_ranges={}",
         body.len(),
         own_destination,
         timestamp,
-        attachments.len()
+        attachments.len(),
+        body_ranges.len(),
     );
 
     let dm = proto::DataMessage {
         body: Some(body.to_string()),
         timestamp: Some(timestamp),
         attachments: attachments.to_vec(),
+        body_ranges: body_ranges.iter().map(|r| r.to_proto()).collect(),
         ..Default::default()
     };
     let sent = proto::sync_message::Sent {

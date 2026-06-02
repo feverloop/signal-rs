@@ -238,7 +238,7 @@ use crate::envelope::{Envelope as PubEnvelope, ReceiptKind, Recipient, SyncMessa
 fn decode_content_data_message_round_trips_through_build_one_to_one() {
     let body = "hello from a peer";
     let ts = 1_700_000_000_123_u64;
-    let plaintext = build_one_to_one_content(body, ts, &[]);
+    let plaintext = build_one_to_one_content(body, ts, &[], &[]);
 
     let (env_opt, peer_pk) = decode_content(&plaintext, ACI, 1, ts);
     let env = env_opt.expect("DataMessage Content decodes");
@@ -265,7 +265,7 @@ fn decode_content_sync_sent_round_trips_through_build_sync_self() {
     let body = "Note to Self from the phone";
     let own = "+15555550100";
     let ts = 1_700_000_000_456_u64;
-    let plaintext = build_sync_self_content(body, own, ts, &[]);
+    let plaintext = build_sync_self_content(body, own, ts, &[], &[]);
     // Wire-envelope source is the primary's service-id; the public
     // SyncMessage::Sent.destination comes from the SyncMessage payload.
     // SelfSync remapping is done by process_envelope, not decode_content,
@@ -441,7 +441,7 @@ fn decode_content_does_not_surface_profile_key_from_sync_sent() {
     let body = "self-sync with our key";
     let own = "+15555550100";
     let ts = 1_900_000_000_u64;
-    let plaintext = build_sync_self_content(body, own, ts, &[]);
+    let plaintext = build_sync_self_content(body, own, ts, &[], &[]);
     let (_, peer_pk) = decode_content(&plaintext, ACI, 1, ts);
     assert!(
         peer_pk.is_none(),
@@ -560,7 +560,7 @@ fn build_one_to_one_content_carries_attachment_pointers() {
     use prost::Message as _;
     let p1 = attachment_pointer_to_proto(sample_pointer("key-1"));
     let p2 = attachment_pointer_to_proto(sample_pointer("key-2"));
-    let bytes = build_one_to_one_content("hi", 1_700_000_000_000, &[p1.clone(), p2.clone()]);
+    let bytes = build_one_to_one_content("hi", 1_700_000_000_000, &[p1.clone(), p2.clone()], &[]);
     let content = proto::Content::decode(&*bytes).expect("Content round-trips");
     let dm = match content.content {
         Some(proto::content::Content::DataMessage(dm)) => dm,
@@ -580,6 +580,7 @@ fn build_sync_self_content_carries_attachment_pointers() {
         "+15555550100",
         1_700_000_000_000,
         std::slice::from_ref(&p1),
+        &[],
     );
     let content = proto::Content::decode(&*bytes).expect("Content round-trips");
     let sm = match content.content {
@@ -807,7 +808,7 @@ fn strip_signal_padding_empty_input_is_empty() {
 fn decode_content_strips_padding_before_protobuf_decode() {
     let body = "padded plaintext from a peer";
     let ts = 1_700_000_000_999_u64;
-    let plaintext = build_one_to_one_content(body, ts, &[]);
+    let plaintext = build_one_to_one_content(body, ts, &[], &[]);
 
     let mut padded = plaintext.clone();
     padded.push(0x80);
