@@ -98,6 +98,11 @@ pub enum Command {
         /// empty (e.g. `signal-rs send --to self --attachment foo.png
         /// ""`) when only attachments are intended.
         message: String,
+        /// Optional styling mode for the body. Currently supports
+        /// "markdown", which parses **bold**, *italic*, `monospace`,
+        /// ~strike~, ||spoiler|| and emits Signal BodyRange entries.
+        #[arg(long, value_name = "MODE")]
+        style: Option<String>,
     },
 
     /// Run the receive loop, decrypting incoming envelopes and printing
