@@ -16,3 +16,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ninja-build \
         golang \
     && rm -rf /var/lib/apt/lists/*
+
+# Rustup components — clippy and rustfmt aren't in the base rust image.
+# Install them once into the image so `./cargo-dev.sh clippy` works
+# without per-invocation reinstall.
+RUN rustup component add clippy rustfmt
