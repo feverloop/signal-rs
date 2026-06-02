@@ -147,3 +147,91 @@ fn find_matching_close(haystack: &str, delim: &str) -> Option<usize> {
     }
     None
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(start: u32, length: u32, style: Style) -> StyleRange {
+        StyleRange { start, length, style }
+    }
+
+    #[test]
+    fn plain_text_no_ranges() {
+        let p = parse_markdown("hello world");
+        assert_eq!(p.text, "hello world");
+        assert!(p.ranges.is_empty());
+    }
+
+    #[test]
+    fn single_bold() {
+        let p = parse_markdown("hello **world** !");
+        assert_eq!(p.text, "hello world !");
+        assert_eq!(p.ranges, vec![r(6, 5, Style::Bold)]);
+    }
+
+    #[test]
+    fn single_italic_not_bold() {
+        let p = parse_markdown("a *b* c");
+        assert_eq!(p.text, "a b c");
+        assert_eq!(p.ranges, vec![r(2, 1, Style::Italic)]);
+    }
+
+    #[test]
+    fn monospace_and_strike_and_spoiler() {
+        let p = parse_markdown("`code` ~strike~ ||spoiler||");
+        assert_eq!(p.text, "code strike spoiler");
+        assert_eq!(
+            p.ranges,
+            vec![
+                r(0, 4, Style::Monospace),
+                r(5, 6, Style::Strikethrough),
+                r(12, 7, Style::Spoiler),
+            ]
+        );
+    }
+
+    #[test]
+    fn unmatched_delim_is_literal() {
+        let p = parse_markdown("hello *world");
+        assert_eq!(p.text, "hello *world");
+        assert!(p.ranges.is_empty());
+    }
+
+    #[test]
+    fn utf16_indices_with_emoji() {
+        // "😀" is one Rust char, two UTF-16 code units, four UTF-8 bytes.
+        let p = parse_markdown("😀**hi**");
+        assert_eq!(p.text, "😀hi");
+        // Start = 2 (the emoji), length = 2 ("hi").
+        assert_eq!(p.ranges, vec![r(2, 2, Style::Bold)]);
+    }
+
+    #[test]
+    fn utf16_indices_with_combining_diacritic() {
+        // "é" written as e + U+0301 is two chars, two UTF-16 code units.
+        let p = parse_markdown("e\u{0301}**x**");
+        assert_eq!(p.text, "e\u{0301}x");
+        assert_eq!(p.ranges, vec![r(2, 1, Style::Bold)]);
+    }
+
+    #[test]
+    fn multiple_styles_in_one_message() {
+        let p = parse_markdown("**bold** and *italic*");
+        assert_eq!(p.text, "bold and italic");
+        assert_eq!(
+            p.ranges,
+            vec![
+                r(0, 4, Style::Bold),
+                r(9, 6, Style::Italic),
+            ]
+        );
+    }
+
+    #[test]
+    fn style_to_proto_variant_maps_correctly() {
+        let rng = r(0, 4, Style::Bold).to_proto();
+        assert_eq!(rng.start, Some(0));
+        assert_eq!(rng.length, Some(4));
+    }
+}
