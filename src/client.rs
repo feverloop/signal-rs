@@ -394,11 +394,26 @@ impl Client {
                     }
                     _ => unreachable!("outer arm restricts to these two variants"),
                 };
+                // Source service-id is either `source_service_id` (string,
+                // tag 11) or `source_service_id_binary` (bytes, tag 19).
+                // Modern Signal-Android writes only the binary form on
+                // sync messages from the primary device, leaving the
+                // string field empty; without this fallback every
+                // Note-to-Self sync envelope is dropped here with a
+                // bogus "missing credential" error. Mirrors the existing
+                // SyncMessage::Sent destination fallback below.
                 let source_service_id = wire
                     .source_service_id
                     .as_deref()
-                    .ok_or(ReceiveError::MissingCredential("source_service_id"))?
-                    .to_string();
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string())
+                    .or_else(|| {
+                        wire.source_service_id_binary
+                            .as_deref()
+                            .and_then(service_id_binary_to_recipient)
+                            .map(|r| recipient_to_service_id_string(&r))
+                    })
+                    .ok_or(ReceiveError::MissingCredential("source_service_id"))?;
                 let source_device = wire.source_device_id.unwrap_or(1);
                 let remote_address =
                     ProtocolAddress::new(source_service_id.clone(), device_id_from_u32(source_device)?);
@@ -713,6 +728,23 @@ pub(crate) fn service_id_to_recipient(s: &str) -> crate::envelope::Recipient {
         Recipient::Pni(pni.to_string())
     } else {
         Recipient::Aci(s.to_string())
+    }
+}
+
+/// Inverse of [`service_id_to_recipient`]: format a typed Recipient as
+/// the wire service-id string (`PNI:` prefix for Pni, bare UUID for
+/// Aci). Used by the receive path to canonicalize a binary-form source
+/// service-id back into the string form `ProtocolAddress` consumes.
+pub(crate) fn recipient_to_service_id_string(r: &crate::envelope::Recipient) -> String {
+    use crate::envelope::Recipient;
+    match r {
+        Recipient::Aci(s) => s.clone(),
+        Recipient::Pni(s) => format!("PNI:{s}"),
+        // SelfSync is a typed marker for outbound destination remap, not
+        // a wire identifier; it should never reach this path. Return an
+        // empty string so the caller's downstream credential lookup
+        // fails clearly rather than silently routing as ACI.
+        _ => String::new(),
     }
 }
 
